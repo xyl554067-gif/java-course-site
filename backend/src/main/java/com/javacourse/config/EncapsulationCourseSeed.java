@@ -40,9 +40,8 @@ class EncapsulationCourseSeed implements ApplicationRunner {
     @Transactional(rollbackFor = IOException.class)
     public void run(ApplicationArguments args) throws IOException {
         int inserted = jdbc.update("""
-                INSERT INTO course (slug, title, subtitle, description, version, sort_order, total_lessons)
+                INSERT IGNORE INTO course (slug, title, subtitle, description, version, sort_order, total_lessons)
                 VALUES (?, ?, ?, ?, 'v1.0', 10, ?)
-                ON CONFLICT (slug) DO NOTHING
                 """, COURSE_SLUG, COURSE_TITLE, "用一个 Java 账户练习三道访问边界",
                 "从保护余额到整理包结构。每节解决一个具体问题，最后用边界测试验收账户重构。", LESSONS.size());
         if (inserted > 0) {
@@ -76,7 +75,7 @@ class EncapsulationCourseSeed implements ApplicationRunner {
                 "先预测三行输出。随后取消最后一行注释，观察对 private 字段的直接访问为何报错。",
                 "true\nfalse\n100");
         jdbc.update("""
-                INSERT INTO lesson_video (lesson_id, video_id, part_number, label, recommendation)
+                INSERT IGNORE INTO lesson_video (lesson_id, video_id, part_number, label, recommendation)
                 SELECT ?, id, 82, '封装', '看完视频后，在右侧运行账户示例，试着存入一笔负数金额。'
                 FROM learning_video WHERE bvid = 'BV1wL411L7A3'
                 """, accountId);
@@ -88,10 +87,7 @@ class EncapsulationCourseSeed implements ApplicationRunner {
     }
 
     private void upgradeMainLesson() throws IOException {
-        int claimed = jdbc.update("""
-                INSERT INTO app_schema_migration (version) VALUES (?)
-                ON CONFLICT (version) DO NOTHING
-                """, SHORT_LESSON_VERSION);
+        int claimed = jdbc.update("INSERT IGNORE INTO app_schema_migration (version) VALUES (?)", SHORT_LESSON_VERSION);
         if (claimed == 0) {
             return;
         }
@@ -129,13 +125,12 @@ class EncapsulationCourseSeed implements ApplicationRunner {
 
     private void linkKnowledge(long lessonId, String name, String category, String description) {
         jdbc.update("""
-                INSERT INTO knowledge_point (name, category, description)
-                VALUES (?, ?, ?) ON CONFLICT (name) DO NOTHING
+                INSERT IGNORE INTO knowledge_point (name, category, description)
+                VALUES (?, ?, ?)
                 """, name, category, description);
         jdbc.update("""
-                INSERT INTO lesson_knowledge (lesson_id, kp_id)
+                INSERT IGNORE INTO lesson_knowledge (lesson_id, kp_id)
                 SELECT ?, id FROM knowledge_point WHERE name = ?
-                ON CONFLICT (lesson_id, kp_id) DO NOTHING
                 """, lessonId, name);
     }
 

@@ -43,7 +43,6 @@ defineEmits<{ select: [id: string] }>()
 @media (max-width: 960px) { .practice-topics__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
   :global(body:has(.qa, .ex) .pet-layer) { display: none; }
-  :global(body:has(.qa, .ex) .fab) { width: 44px; height: 44px; bottom: 12px; left: 12px; }
 }
 @media (max-width: 430px) { .practice-topic { flex-direction: column; gap: 5px; padding: 10px; } }
 </style>

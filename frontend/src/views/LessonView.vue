@@ -1076,8 +1076,6 @@ watch(() => route.params.slug, (slug) => {
 @media (max-width: 720px) {
   :global(body:has(.lesson-page:not(.lesson-page--bauhaus) .md-body) .pet-layer),
   :global(body.lesson-quiz-visible .pet-layer) { display: none; }
-  :global(body:has(.lesson-page .md-body) .fab),
-  :global(body.lesson-quiz-visible .fab) { width: 44px; height: 44px; right: 12px; bottom: 12px; }
 }
 .lesson-page { padding-top: var(--space-lg); }
 .lesson__loading { display: grid; place-items: center; padding: 70px 0; }
@@ -1486,7 +1484,6 @@ watch(() => route.params.slug, (slug) => {
   color: var(--topic-ink);
   font-family: var(--font-body);
 }
-:global(body:has(.lesson-page--bauhaus) .fab) { width: 44px; height: 44px; left: auto; right: 12px; bottom: 12px; }
 .lesson-page--bauhaus .card { border: 1px solid var(--topic-ink); border-radius: 0; box-shadow: none; }
 .lesson-page--bauhaus .lesson__head { background: var(--topic-paper); border-width: 2px; padding: clamp(20px, 4vw, 46px); }
 .lesson-page--bauhaus .lesson__head-top { margin-bottom: clamp(18px, 3vw, 34px); }

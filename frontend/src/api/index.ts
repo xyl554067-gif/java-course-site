@@ -264,6 +264,10 @@ export const authApi = {
     request<{ token: string; expiresIn: number; user: any }>(
       http.post('/auth/register', { username, password, nickname }, { timeout: AUTH_TIMEOUT_MS }),
     ),
+  generateRecoveryCode: (currentPassword: string) =>
+    request<{ recoveryCode: string }>(http.post('/auth/recovery-code', { currentPassword }, { timeout: AUTH_TIMEOUT_MS })),
+  resetPassword: (username: string, recoveryCode: string, newPassword: string) =>
+    request<void>(http.post('/auth/password-reset', { username, recoveryCode, newPassword }, { timeout: AUTH_TIMEOUT_MS })),
   logout: (token: string) => request<void>(http.post('/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } })),
   me: (token: string) => request<any>(http.get('/auth/me', { timeout: AUTH_TIMEOUT_MS, headers: { Authorization: `Bearer ${token}` } })),
 }

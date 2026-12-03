@@ -66,8 +66,8 @@ public class ProgressRepository {
     }
 
     /**
-     * Upsert 进度。KingBase V8 支持 ON CONFLICT，
-     * 用它替代「先查再插/改」避免竞态与多余往返。
+     * Upsert 进度。MySQL 8.0 使用行别名 + ON DUPLICATE KEY UPDATE，
+     * 注意列更新按从左到右求值，必须在覆盖 last_seconds / last_session_key 之前先累计 total_seconds / study_count。
      *
      * 时长口径：
      *   * total_seconds 累计有效学习秒数 —— 增量累加（学习时长必须累加，覆盖会导致统计永远归零）
@@ -81,23 +81,23 @@ public class ProgressRepository {
                 "INSERT INTO learning_progress (user_id, lesson_id, progress_pct, completed, "
                         + "last_seconds, total_seconds, study_count, last_session_key, "
                         + "reading_section, reading_recorded_at, updated_at) "
-                        + "VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) "
-                        + "ON CONFLICT (user_id, lesson_id) DO UPDATE SET "
-                        + "progress_pct = GREATEST(learning_progress.progress_pct, EXCLUDED.progress_pct), "
-                        + "reading_section = CASE WHEN EXCLUDED.reading_recorded_at > learning_progress.reading_recorded_at "
-                        + "THEN EXCLUDED.reading_section ELSE learning_progress.reading_section END, "
-                        + "reading_recorded_at = GREATEST(learning_progress.reading_recorded_at, EXCLUDED.reading_recorded_at), "
-                        + "last_seconds = EXCLUDED.last_seconds, "
+                        + "VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) AS new_row "
+                        + "ON DUPLICATE KEY UPDATE "
+                        + "progress_pct = GREATEST(learning_progress.progress_pct, new_row.progress_pct), "
+                        + "reading_section = CASE WHEN new_row.reading_recorded_at > learning_progress.reading_recorded_at "
+                        + "THEN new_row.reading_section ELSE learning_progress.reading_section END, "
+                        + "reading_recorded_at = GREATEST(learning_progress.reading_recorded_at, new_row.reading_recorded_at), "
                         + "total_seconds = learning_progress.total_seconds + CASE "
-                        + "WHEN EXCLUDED.last_session_key IS NOT NULL "
-                        + "AND learning_progress.last_session_key = EXCLUDED.last_session_key "
-                        + "THEN GREATEST(0, EXCLUDED.last_seconds - learning_progress.last_seconds) "
-                        + "ELSE EXCLUDED.total_seconds END, "
+                        + "WHEN new_row.last_session_key IS NOT NULL "
+                        + "AND learning_progress.last_session_key = new_row.last_session_key "
+                        + "THEN GREATEST(0, new_row.last_seconds - learning_progress.last_seconds) "
+                        + "ELSE new_row.total_seconds END, "
                         + "study_count = learning_progress.study_count + CASE "
-                        + "WHEN EXCLUDED.last_session_key IS NOT NULL "
-                        + "AND learning_progress.last_session_key IS DISTINCT FROM EXCLUDED.last_session_key "
+                        + "WHEN new_row.last_session_key IS NOT NULL "
+                        + "AND NOT (learning_progress.last_session_key <=> new_row.last_session_key) "
                         + "THEN 1 ELSE 0 END, "
-                        + "last_session_key = EXCLUDED.last_session_key, "
+                        + "last_seconds = new_row.last_seconds, "
+                        + "last_session_key = new_row.last_session_key, "
                         + "updated_at = CURRENT_TIMESTAMP",
                 userId, lessonId, Math.max(0, Math.min(100, progressPct)),
                 Math.max(0, lastSeconds), Math.max(0, deltaSeconds),
@@ -109,18 +109,18 @@ public class ProgressRepository {
     public void recordSelfCheck(long userId, long lessonId, int stage, Integer reviewPending) {
         jdbc.update("""
                 INSERT INTO learning_progress (user_id, lesson_id, self_check_stage, review_pending)
-                VALUES (?, ?, ?, COALESCE(CAST(? AS SMALLINT), 0))
-                ON CONFLICT (user_id, lesson_id) DO UPDATE SET
-                    self_check_stage = GREATEST(learning_progress.self_check_stage, EXCLUDED.self_check_stage),
-                    review_pending = COALESCE(CAST(? AS SMALLINT), learning_progress.review_pending)
+                VALUES (?, ?, ?, COALESCE(CAST(? AS SIGNED), 0)) AS new_row
+                ON DUPLICATE KEY UPDATE
+                    self_check_stage = GREATEST(learning_progress.self_check_stage, new_row.self_check_stage),
+                    review_pending = COALESCE(CAST(? AS SIGNED), learning_progress.review_pending)
                 """, userId, lessonId, stage, reviewPending, reviewPending);
     }
 
     /** Record only newly observed seconds, so repeated heartbeats and midnight rollover stay exact. */
     public void recordActivity(long userId,long lessonId,int sessionSeconds,String sessionKey) {
         if(sessionKey==null||sessionKey.isBlank()) return;
-        jdbc.update("INSERT INTO learning_session(user_id,lesson_id,session_key,last_seconds,updated_at) "
-                + "VALUES(?,?,?,0,CURRENT_TIMESTAMP) ON CONFLICT(user_id,lesson_id,session_key) DO NOTHING",userId,lessonId,sessionKey);
+        jdbc.update("INSERT IGNORE INTO learning_session(user_id,lesson_id,session_key,last_seconds,updated_at) "
+                + "VALUES(?,?,?,0,CURRENT_TIMESTAMP)",userId,lessonId,sessionKey);
         Integer previous=jdbc.queryForObject("SELECT last_seconds FROM learning_session WHERE user_id=? AND lesson_id=? AND session_key=? FOR UPDATE",
                 Integer.class,userId,lessonId,sessionKey);
         int accepted=Math.max(0,Math.max(0,sessionSeconds)-(previous==null?0:previous));
@@ -128,9 +128,9 @@ public class ProgressRepository {
         jdbc.update("UPDATE learning_session SET last_seconds=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND lesson_id=? AND session_key=?",
                 Math.max(0,sessionSeconds),userId,lessonId,sessionKey);
         jdbc.update("INSERT INTO learning_activity(user_id,lesson_id,session_key,activity_date,session_seconds,total_seconds,updated_at) "
-                        + "VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id,lesson_id,session_key,activity_date) DO UPDATE SET "
-                        + "session_seconds=learning_activity.session_seconds+EXCLUDED.session_seconds, "
-                        + "total_seconds=learning_activity.total_seconds+EXCLUDED.total_seconds,updated_at=CURRENT_TIMESTAMP",
+                        + "VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) AS new_row ON DUPLICATE KEY UPDATE "
+                        + "session_seconds=learning_activity.session_seconds+new_row.session_seconds, "
+                        + "total_seconds=learning_activity.total_seconds+new_row.total_seconds,updated_at=CURRENT_TIMESTAMP",
                 userId,lessonId,sessionKey,LocalDate.now(ZoneId.of("Asia/Shanghai")),accepted,accepted);
     }
 
@@ -139,17 +139,17 @@ public class ProgressRepository {
         jdbc.update(
                 "INSERT INTO learning_progress (user_id, lesson_id, progress_pct, completed, "
                         + "last_seconds, total_seconds, study_count, updated_at) "
-                        + "VALUES (?, ?, 0, ?, 0, 0, 0, CURRENT_TIMESTAMP) "
-                        + "ON CONFLICT (user_id, lesson_id) DO UPDATE SET "
-                        + "completed = EXCLUDED.completed, "
+                        + "VALUES (?, ?, 0, ?, 0, 0, 0, CURRENT_TIMESTAMP) AS new_row "
+                        + "ON DUPLICATE KEY UPDATE "
+                        + "completed = new_row.completed, "
                         + "updated_at = CURRENT_TIMESTAMP",
                 userId, lessonId, completed ? 1 : 0);
         if (completed) {
             LocalDate today=LocalDate.now(ZoneId.of("Asia/Shanghai"));
             String marker = "__completed_" + today;
             jdbc.update("INSERT INTO learning_activity(user_id,lesson_id,session_key,activity_date,completed,updated_at) "
-                            + "VALUES(?,?,?,?,1,CURRENT_TIMESTAMP) ON CONFLICT(user_id,lesson_id,session_key,activity_date) "
-                            + "DO UPDATE SET completed=1,updated_at=CURRENT_TIMESTAMP", userId, lessonId, marker, today);
+                            + "VALUES(?,?,?,?,1,CURRENT_TIMESTAMP) ON DUPLICATE KEY UPDATE "
+                            + "completed=1,updated_at=CURRENT_TIMESTAMP", userId, lessonId, marker, today);
         }
     }
 
@@ -197,8 +197,7 @@ public class ProgressRepository {
     /** 返回 true 表示收藏成功，false 表示已收藏（幂等） */
     public boolean addFavorite(long userId, long lessonId) {
         return jdbc.update(
-                "INSERT INTO user_favorite (user_id, lesson_id) VALUES (?, ?) "
-                        + "ON CONFLICT (user_id, lesson_id) DO NOTHING",
+                "INSERT IGNORE INTO user_favorite (user_id, lesson_id) VALUES (?, ?)",
                 userId, lessonId) > 0;
     }
 

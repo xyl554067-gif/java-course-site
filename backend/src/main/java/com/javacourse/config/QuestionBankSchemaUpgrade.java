@@ -2,6 +2,8 @@ package com.javacourse.config;
 
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -10,6 +12,7 @@ import java.util.List;
 
 /** Adds ownership to existing question tables and inserts the small public starter bank once. */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class QuestionBankSchemaUpgrade implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     private final ResourcePracticeSeed resourcePractice;
@@ -22,22 +25,29 @@ public class QuestionBankSchemaUpgrade implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) throws Exception {
         try (var connection = jdbc.getDataSource().getConnection()) {
+            String catalog = connection.getCatalog();
             DatabaseMetaData metadata = connection.getMetaData();
-            if (!hasColumn(metadata, "qa_item", "owner_id")) {
+            if (!hasColumn(metadata, catalog, "qa_item", "owner_id")) {
                 jdbc.execute("ALTER TABLE qa_item ADD COLUMN owner_id BIGINT");
             }
-            if (!hasForeignKey(metadata, "qa_item", "fk_qa_owner")) {
+            if (!hasForeignKey(metadata, catalog, "qa_item", "fk_qa_owner")) {
                 jdbc.execute("ALTER TABLE qa_item ADD CONSTRAINT fk_qa_owner FOREIGN KEY (owner_id) REFERENCES app_user(id) ON DELETE CASCADE");
             }
         }
-        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_qa_owner ON qa_item(owner_id, id)");
+        Integer idxCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.statistics "
+                        + "WHERE table_schema = DATABASE() AND table_name = 'qa_item' AND index_name = 'idx_qa_owner'",
+                Integer.class);
+        if (idxCount == null || idxCount == 0) {
+            jdbc.execute("CREATE INDEX idx_qa_owner ON qa_item(owner_id, id)");
+        }
         seedStarterQuestions();
         resourcePractice.apply();
     }
 
-    private boolean hasColumn(DatabaseMetaData metadata, String table, String column) throws Exception {
+    private boolean hasColumn(DatabaseMetaData metadata, String catalog, String table, String column) throws Exception {
         for (String candidate : List.of(table, table.toUpperCase())) {
-            try (var columns = metadata.getColumns(null, null, candidate, null)) {
+            try (var columns = metadata.getColumns(catalog, null, candidate, null)) {
                 while (columns.next()) {
                     if (column.equalsIgnoreCase(columns.getString("COLUMN_NAME"))) return true;
                 }
@@ -46,9 +56,9 @@ public class QuestionBankSchemaUpgrade implements ApplicationRunner {
         return false;
     }
 
-    private boolean hasForeignKey(DatabaseMetaData metadata, String table, String name) throws Exception {
+    private boolean hasForeignKey(DatabaseMetaData metadata, String catalog, String table, String name) throws Exception {
         for (String candidate : List.of(table, table.toUpperCase())) {
-            try (var keys = metadata.getImportedKeys(null, null, candidate)) {
+            try (var keys = metadata.getImportedKeys(catalog, null, candidate)) {
                 while (keys.next()) {
                     if (name.equalsIgnoreCase(keys.getString("FK_NAME"))) return true;
                 }
@@ -73,7 +83,7 @@ public class QuestionBankSchemaUpgrade implements ApplicationRunner {
         );
         for (SeedQuestion q : questions) {
             jdbc.update("INSERT INTO qa_item(lesson_id,owner_id,question,answer_text,options_json,answer_key,qa_type,difficulty) "
-                            + "SELECT (SELECT id FROM lesson WHERE slug=?),NULL,?,?,?,?,?,? "
+                            + "SELECT (SELECT id FROM lesson WHERE slug=?),NULL,?,?,?,?,?,? FROM DUAL "
                             + "WHERE EXISTS(SELECT 1 FROM lesson WHERE slug=?) "
                             + "AND NOT EXISTS(SELECT 1 FROM qa_item WHERE owner_id IS NULL AND question=?)",
                     q.lessonSlug(), q.question(), q.answer(), q.options(), q.answerKey(), q.type(), q.difficulty(), q.lessonSlug(), q.question());

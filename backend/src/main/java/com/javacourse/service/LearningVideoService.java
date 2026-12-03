@@ -44,8 +44,8 @@ public class LearningVideoService {
         }
 
         jdbc.update("""
-                INSERT INTO learning_video (bvid, source_url, title, uploader) VALUES (?, ?, ?, ?)
-                ON CONFLICT (bvid) DO UPDATE SET title = EXCLUDED.title, uploader = EXCLUDED.uploader
+                INSERT INTO learning_video (bvid, source_url, title, uploader) VALUES (?, ?, ?, ?) AS new_row
+                ON DUPLICATE KEY UPDATE title = new_row.title, uploader = new_row.uploader
                 """, bvid, "https://www.bilibili.com/video/" + bvid + "/", title, uploader);
         Long videoId = jdbc.queryForObject("SELECT id FROM learning_video WHERE bvid = ?", Long.class, bvid);
         try {

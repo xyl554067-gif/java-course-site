@@ -8,16 +8,24 @@ import com.javacourse.security.TokenService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * 认证服务：注册 / 登录 / 登出 / 当前用户
  */
 @Service
 public class AuthService {
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String INVALID_RECOVERY = "用户名或恢复码不正确，或恢复码已失效";
 
     private final UserRepository users;
     private final TokenService tokens;
@@ -40,12 +48,10 @@ public class AuthService {
         return buildResult(id, req.getUsername(), nickname, "student", null, null, null);
     }
 
+    @Transactional
     public AuthResult login(AuthRequest req, String userAgent, String clientIp) {
-        Optional<Map<String, Object>> found = users.findByUsername(req.getUsername());
-        if (found.isEmpty()) {
-            throw new IllegalArgumentException("用户名或密码错误");
-        }
-        Map<String, Object> u = found.get();
+        Map<String, Object> u = users.lockByUsername(req.getUsername())
+                .orElseThrow(() -> new IllegalArgumentException("用户名或密码错误"));
         if (!"active".equals(u.get("status"))) {
             throw new IllegalArgumentException("账号已被禁用，请联系管理员");
         }
@@ -59,6 +65,45 @@ public class AuthService {
         users.touchLogin(id);
         return buildResult(id, req.getUsername(), nickname, role, userAgent, clientIp,
                 u.get("avatar") != null ? String.valueOf(u.get("avatar")) : null);
+    }
+
+    @Transactional
+    public String generateRecoveryCode(long userId, String currentPassword) {
+        Map<String, Object> user = users.lockById(userId).orElse(null);
+        if (user == null || !"active".equals(user.get("status"))
+                || !PasswordUtil.verify(currentPassword, (String) user.get("passwordHash"))) {
+            throw new IllegalArgumentException("当前密码不正确或账号不可用");
+        }
+
+        byte[] random = new byte[24];
+        RANDOM.nextBytes(random);
+        String code = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+        users.saveRecoveryCode(userId, recoveryDigest(code));
+        return code;
+    }
+
+    @Transactional
+    public void resetPassword(String username, String code, String newPassword) {
+        Map<String, Object> user = users.lockByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException(INVALID_RECOVERY));
+        long userId = (Long) user.get("id");
+        if (!"active".equals(user.get("status")) || !users.hasRecoveryCode(userId, recoveryDigest(code))) {
+            throw new IllegalArgumentException(INVALID_RECOVERY);
+        }
+
+        String salt = PasswordUtil.newSalt();
+        users.updatePassword(userId, PasswordUtil.hash(newPassword, salt), salt);
+        users.deleteRecoveryCode(userId);
+        users.deleteSessions(userId);
+    }
+
+    private static String recoveryDigest(String code) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(code.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     private AuthResult buildResult(long id, String username, String nickname, String role,

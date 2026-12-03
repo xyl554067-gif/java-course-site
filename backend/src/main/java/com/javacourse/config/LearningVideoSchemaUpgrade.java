@@ -24,19 +24,19 @@ public class LearningVideoSchemaUpgrade implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        new ResourceDatabasePopulator(new ClassPathResource("db/upgrade-learning-videos.sql"))
-                .execute(jdbc.getDataSource());
+        var schemaPopulator = new ResourceDatabasePopulator(new ClassPathResource("db/upgrade-learning-videos.sql"));
+        schemaPopulator.setSqlScriptEncoding("UTF-8");
+        schemaPopulator.execute(jdbc.getDataSource());
 
         // Seed links once so an administrator's edits or removals survive a restart.
         int inserted = jdbc.update("""
-                INSERT INTO learning_video (bvid, source_url, title, uploader)
-                SELECT ?, ?, ?, ?
+                INSERT IGNORE INTO learning_video (bvid, source_url, title, uploader)
+                SELECT ?, ?, ?, ? FROM DUAL
                 WHERE EXISTS (
                     SELECT 1 FROM lesson l JOIN course_module m ON m.id = l.module_id
                     JOIN course c ON c.id = m.course_id
                     WHERE l.slug = 'arrays' AND c.slug = 'java-mastery'
                 )
-                ON CONFLICT (bvid) DO NOTHING
                 """, PILOT_BVID, "https://www.bilibili.com/video/" + PILOT_BVID + "/",
                 "黑马程序员 JAVA 基础精讲", "黑马程序员");
         if (inserted > 0) {
@@ -50,16 +50,15 @@ public class LearningVideoSchemaUpgrade implements ApplicationRunner {
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS app_schema_migration (
                     version VARCHAR(120) PRIMARY KEY,
-                    applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
+                    applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """);
         int claimed = jdbc.update("""
-                INSERT INTO app_schema_migration (version)
-                SELECT ? WHERE EXISTS (
+                INSERT IGNORE INTO app_schema_migration (version)
+                SELECT ? FROM DUAL WHERE EXISTS (
                     SELECT 1 FROM lesson l JOIN course_module m ON m.id = l.module_id
                     JOIN course c ON c.id = m.course_id WHERE c.slug = 'java-mastery'
                 )
-                ON CONFLICT (version) DO NOTHING
                 """, CURATED_VIDEOS_VERSION);
         if (claimed > 0) {
             var seed = new ResourceDatabasePopulator(

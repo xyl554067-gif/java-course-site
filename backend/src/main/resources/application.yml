@@ -9,16 +9,16 @@ spring:
   application:
     name: javacourse-server
   datasource:
-    # KingBaseES V8：URL 格式 jdbc:kingbase8://host:port/db
-    url: ${DB_URL:${KB_URL:jdbc:kingbase8://127.0.0.1:54321/javacourse?currentSchema=public&characterEncoding=UTF-8}}
-    username: ${DB_USER:${KB_USER:javacourse_app}}
-    password: ${DB_PASSWORD:${KB_PASSWORD:App@Course2026}}
-    driver-class-name: ${DB_DRIVER:com.kingbase8.Driver}
+    # MySQL 8.0：URL 格式 jdbc:mysql://host:port/db
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/javacourse?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${DB_USER:javacourse_app}
+    password: ${DB_PASSWORD:App@Course2026}
+    driver-class-name: ${DB_DRIVER:com.mysql.cj.jdbc.Driver}
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 10000
-      pool-name: kb-pool
+      pool-name: mysql-pool
   servlet:
     multipart:
       max-file-size: 20MB
@@ -30,6 +30,9 @@ spring:
 
 # ============ 业务配置 ============
 app:
+  bootstrap:
+    admin-username: ${INIT_ADMIN_USERNAME:}
+    admin-password: ${INIT_ADMIN_PASSWORD:}
   jwt:
     # 会话令牌签名密钥，生产环境务必通过环境变量覆盖
     secret: ${APP_JWT_SECRET:javacourse-default-secret-key-please-change-in-production-2026}

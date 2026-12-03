@@ -65,4 +65,38 @@ class CodeRunnerServiceTest {
         assertThat(result.output()).contains("AccountCheck.java:3:", "balance");
         assertThat(result.stdout()).isEmpty();
     }
+
+    @Test
+    void explainsEmptyStdinWhenScannerThrowsNoSuchElement() {
+        String source = """
+                import java.util.Scanner;
+                public class Main {
+                    public static void main(String[] args) {
+                        Scanner in = new Scanner(System.in);
+                        System.out.println(in.nextInt());
+                    }
+                }
+                """;
+        var result = runner.run(source, "");
+        assertThat(result.status()).isEqualTo("RUNTIME_ERROR");
+        assertThat(result.stderr()).contains("Main.java:");
+        assertThat(result.message()).contains("标准输入（stdin）", "为空");
+    }
+
+    @Test
+    void explainsStarterPlaceholderWhenMethodNotImplemented() {
+        String source = """
+                public class Main {
+                    static int add(int a, int b) {
+                        throw new UnsupportedOperationException("请完成方法");
+                    }
+                    public static void main(String[] args) {
+                        System.out.println(add(1, 2));
+                    }
+                }
+                """;
+        var result = runner.run(source, "");
+        assertThat(result.status()).isEqualTo("RUNTIME_ERROR");
+        assertThat(result.message()).contains("尚未完成题目代码", "补全对应方法的实现");
+    }
 }

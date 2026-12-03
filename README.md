@@ -1,15 +1,23 @@
 # Java 精通之路 ·课程介绍网站
 
-一个卡通风格的 Java 课程介绍站，后端 Spring Boot 3 + KingbaseES V8，前端 Vue 3 + Vite，
+一个卡通风格的 Java 课程介绍站，后端 Spring Boot 3 + MySQL 8.4 LTS，前端 Vue 3 + Vite，
 内置鲸鲸 AI 助教（全站会动的 Ciallo~ 猫耳女仆形象）。
 
-在线体验（GitHub Pages 免费地址）：[https://xyl554067-gif.github.io/java-course-site/](https://xyl554067-gif.github.io/java-course-site/)
+在线体验：[阿里云站点](http://8.134.221.86:8080/)。
 
-在线登录后端部署说明：[docs/online-login-deployment.md](docs/online-login-deployment.md)。GitHub Pages 只提供前端页面；登录需先部署 API 与 PostgreSQL，再在 `gh-pages` 分支的 `config.js` 中配置 API 地址。
+## 使用 Docker Compose 启动当前版本
 
----
+1. 将 `.env.example` 复制为 `.env`。
+2. 在 `.env` 中设置数据库密码、`APP_JWT_SECRET` 和 `AI_CONFIG_ENCRYPTION_KEY`。如需使用 8080 端口，设置 `APP_HTTP_PORT=8080`。
+3. 执行 `docker compose up -d --build`，通过所配置的端口打开网站。
 
-## 快速启动
+前端与 API 通过 Nginx 同源访问，后端首次连接空库时会初始化课程数据。MySQL 的数据目录由 Compose 数据卷管理。
+
+学习中心可提前生成一次性密码恢复码。忘记密码时，从登录页使用恢复码重设密码。重设后，旧登录会话会失效。
+
+## 旧版部署记录
+
+以下 KingbaseES 本机启动和数据库选型说明用于查阅早期版本。既有 [GitHub Pages 站点](https://xyl554067-gif.github.io/java-course-site/) 使用独立的部署配置。
 
 ### 前置条件
 

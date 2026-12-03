@@ -265,6 +265,16 @@ async function retryProfile() {
   border-radius: 50%;
 }
 
+@media (max-width: 760px) {
+  .fab {
+    left: max(12px, env(safe-area-inset-left));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    width: 44px;
+    height: 44px;
+  }
+  .fab__dot { top: 2px; right: 2px; width: 10px; height: 10px; }
+}
+
 .fade-enter-active, .fade-leave-active { transition: opacity .18s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 

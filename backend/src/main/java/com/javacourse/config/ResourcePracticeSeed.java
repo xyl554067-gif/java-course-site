@@ -28,11 +28,17 @@ public class ResourcePracticeSeed {
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS app_schema_migration (
                     version VARCHAR(120) PRIMARY KEY,
-                    applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
+                    applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """);
         if (claim("resource-practice-question-link-v1")) {
-            jdbc.execute("ALTER TABLE qa_item ADD COLUMN IF NOT EXISTS resource_note_id VARCHAR(80)");
+            Integer colCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                            + "WHERE table_schema = DATABASE() AND table_name = 'qa_item' AND column_name = 'resource_note_id'",
+                    Integer.class);
+            if (colCount == null || colCount == 0) {
+                jdbc.execute("ALTER TABLE qa_item ADD COLUMN resource_note_id VARCHAR(80)");
+            }
         }
 
         try (var input = new ClassPathResource("db/seed-resource-practice.json").getInputStream()) {
@@ -55,10 +61,7 @@ public class ResourcePracticeSeed {
     }
 
     private boolean claim(String version) {
-        return jdbc.update("""
-                INSERT INTO app_schema_migration (version) VALUES (?)
-                ON CONFLICT (version) DO NOTHING
-                """, version) > 0;
+        return jdbc.update("INSERT IGNORE INTO app_schema_migration (version) VALUES (?)", version) > 0;
     }
 
     private void seed(Practice practice) throws IOException {
@@ -108,10 +111,9 @@ public class ResourcePracticeSeed {
                 .orElseThrow(() -> new IllegalStateException("Missing exercise placeholder for " + slug));
         String solution = starter.replace(unfinishedLine, String.join("\n", exercise.solutionBody()));
         jdbc.update("""
-                INSERT INTO code_exercise (lesson_id, slug, title, description, difficulty, language, starter_code,
-                                           solution_code, test_cases, hint, sort_order)
+                INSERT IGNORE INTO code_exercise (lesson_id, slug, title, description, difficulty, language, starter_code,
+                                                  solution_code, test_cases, hint, sort_order)
                 VALUES (?, ?, ?, ?, ?, 'java', ?, ?, ?, ?, ?)
-                ON CONFLICT (slug) DO NOTHING
                 """, lessonId, slug, exercise.title(), exercise.description(),
                 exercise.difficulty(), starter, solution, mapper.writeValueAsString(exercise.cases()),
                 exercise.hint(), exercise.sortOrder());

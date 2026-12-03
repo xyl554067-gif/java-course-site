@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import PasswordRecoverySettings from '@/components/PasswordRecoverySettings.vue'
 import { generatedCourseApi, profileApi } from '@/api'
 import { useProgressStore } from '@/stores/progress'
 
@@ -44,6 +45,7 @@ onMounted(async()=>{await Promise.all([progress.load().catch(()=>{}),profileApi.
   </section></div>
   <section class="card panel my-courses"><div class="section-head"><div><h2>我的课程</h2><p>你创建的课程默认为私有，可管理只读分享链接。</p></div><RouterLink to="/ai/courses">课程工作台 →</RouterLink></div><div v-if="courses.length" class="course-list"><article v-for="c in courses" :key="c.id" class="course-row"><div><b>{{c.title}}</b><small>{{c.sourceName||c.sourceUrl}} · {{c.status==='DRAFT'?'草稿':'已发布'}}</small></div><RouterLink class="btn btn--sm btn--ghost" :to="{path:'/ai/courses',query:{id:c.id}}">{{c.status==='DRAFT'?'编辑':'查看'}}</RouterLink></article></div><p v-else class="empty">还没有导入课程，试试上传一份学习资料。</p></section>
   <section class="card panel profile-panel"><div class="section-head"><div><h2>个人资料</h2><p>账号邮箱和头像不会公开展示。</p></div></div><div class="profile-form"><label>用户名<input v-model="profile.username" disabled /></label><label>昵称<input v-model="profile.nickname" maxlength="64" /></label><label>邮箱<input v-model="profile.email" type="email" maxlength="128" /></label><label>头像链接<input v-model="profile.avatar" maxlength="255" placeholder="可选的图片链接" /></label><button class="btn btn--primary" :disabled="saving" @click="saveProfile">{{saving?'保存中…':'保存资料'}}</button><span v-if="message" class="success">{{message}}</span><span v-if="error" class="error">{{error}}</span></div></section>
+  <PasswordRecoverySettings />
  </div>
 </template>
 

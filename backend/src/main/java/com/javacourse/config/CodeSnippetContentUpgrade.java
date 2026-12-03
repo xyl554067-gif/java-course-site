@@ -297,7 +297,8 @@ public class CodeSnippetContentUpgrade implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         jdbc.execute("CREATE TABLE IF NOT EXISTS app_schema_migration ("
-                + "version VARCHAR(120) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+                + "version VARCHAR(120) PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP) "
+                + "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         Integer applied = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM app_schema_migration WHERE version = ?", Integer.class, VERSION);
         if (applied != null && applied > 0) {
@@ -307,6 +308,6 @@ public class CodeSnippetContentUpgrade implements ApplicationRunner {
         COMPLETE_SNIPPETS.forEach((title, source) -> jdbc.update(
                 "UPDATE code_snippet SET code_text = ? WHERE language = 'java' AND title = ?",
                 source, title));
-        jdbc.update("INSERT INTO app_schema_migration(version) VALUES (?) ON CONFLICT (version) DO NOTHING", VERSION);
+        jdbc.update("INSERT IGNORE INTO app_schema_migration(version) VALUES (?)", VERSION);
     }
 }

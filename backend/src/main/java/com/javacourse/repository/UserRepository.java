@@ -1,6 +1,5 @@
 package com.javacourse.repository;
 
-import com.javacourse.model.dto.AuthResult;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -42,17 +41,33 @@ public class UserRepository {
     };
 
     public Optional<Map<String, Object>> findByUsername(String username) {
+        return findByUsername(username, "");
+    }
+
+    public Optional<Map<String, Object>> lockByUsername(String username) {
+        return findByUsername(username, " FOR UPDATE");
+    }
+
+    private Optional<Map<String, Object>> findByUsername(String username, String lockClause) {
         List<Map<String, Object>> list = jdbc.query(
                 "SELECT id, username, password_hash, salt, nickname, email, avatar, role, status, "
-                        + "last_login_at, created_at FROM app_user WHERE username = ?",
+                        + "last_login_at, created_at FROM app_user WHERE username = ?" + lockClause,
                 USER_MAPPER, username);
         return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
     }
 
     public Optional<Map<String, Object>> findById(long id) {
+        return findById(id, "");
+    }
+
+    public Optional<Map<String, Object>> lockById(long id) {
+        return findById(id, " FOR UPDATE");
+    }
+
+    private Optional<Map<String, Object>> findById(long id, String lockClause) {
         List<Map<String, Object>> list = jdbc.query(
                 "SELECT id, username, password_hash, salt, nickname, email, avatar, role, status, "
-                        + "last_login_at, created_at FROM app_user WHERE id = ?",
+                        + "last_login_at, created_at FROM app_user WHERE id = ?" + lockClause,
                 USER_MAPPER, id);
         return list.isEmpty() ? Optional.empty() : Optional.of(list.get(0));
     }
@@ -90,6 +105,36 @@ public class UserRepository {
                         + "VALUES (?, ?, ?, ?, ?)",
                 token, userId, truncate(userAgent, 255), clientIp,
                 new java.sql.Timestamp(expiresAt * 1000L));
+    }
+
+    public boolean hasActiveSession(String token, long userId) {
+        return jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_session WHERE token = ? AND user_id = ? AND expires_at > CURRENT_TIMESTAMP",
+                Integer.class, token, userId) > 0;
+    }
+
+    public void deleteSessions(long userId) {
+        jdbc.update("DELETE FROM user_session WHERE user_id = ?", userId);
+    }
+
+    public void saveRecoveryCode(long userId, String digest) {
+        deleteRecoveryCode(userId);
+        jdbc.update("INSERT INTO user_password_recovery (user_id, code_hash) VALUES (?, ?)", userId, digest);
+    }
+
+    public boolean hasRecoveryCode(long userId, String digest) {
+        return jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_password_recovery WHERE user_id = ? AND code_hash = ?",
+                Integer.class, userId, digest) > 0;
+    }
+
+    public void deleteRecoveryCode(long userId) {
+        jdbc.update("DELETE FROM user_password_recovery WHERE user_id = ?", userId);
+    }
+
+    public void updatePassword(long userId, String hash, String salt) {
+        jdbc.update("UPDATE app_user SET password_hash = ?, salt = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                hash, salt, userId);
     }
 
     public void deleteSession(String token) {

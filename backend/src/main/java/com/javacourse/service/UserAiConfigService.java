@@ -68,8 +68,8 @@ public class UserAiConfigService {
         String key = keyForEndpoint(userId, url, apiKey);
         ensureEncryptionConfigured();
         String encrypted = encrypt(key);
-        jdbc.update("INSERT INTO user_ai_config(user_id,base_url,model,encrypted_key,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) "
-                        + "ON CONFLICT(user_id) DO UPDATE SET base_url=EXCLUDED.base_url,model=EXCLUDED.model,encrypted_key=EXCLUDED.encrypted_key,updated_at=CURRENT_TIMESTAMP",
+        jdbc.update("INSERT INTO user_ai_config(user_id,base_url,model,encrypted_key,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) AS new_row "
+                        + "ON DUPLICATE KEY UPDATE base_url=new_row.base_url,model=new_row.model,encrypted_key=new_row.encrypted_key,updated_at=CURRENT_TIMESTAMP",
                 userId, url, modelName, encrypted);
         return status(userId);
     }

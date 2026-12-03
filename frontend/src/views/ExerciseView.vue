@@ -42,12 +42,28 @@ const draftUnavailable = ref(false)
 const editorRef = ref<InstanceType<typeof CodeEditor> | null>(null)
 let selectionVersion = 0
 
+function defaultStdinOf(ex: CodeExercise | null): string {
+  const raw = ex?.testCases
+  if (!raw) return ''
+  try {
+    const arr = JSON.parse(raw)
+    if (Array.isArray(arr) && arr.length > 0 && typeof arr[0]?.stdin === 'string') {
+      return arr[0].stdin
+    }
+  } catch {
+    // Ignore malformed testCases JSON.
+  }
+  return ''
+}
+
 const ready = computed(() => runtime.value?.ready === true)
 const account = computed(() => auth.user?.id ?? auth.user?.username)
+const sampleStdin = computed(() => defaultStdinOf(current.value))
 const draftKey = computed(() => current.value && account.value != null
   ? 'javacourse:exercise:' + JSON.stringify([account.value, current.value.id])
   : null)
-const hasEdits = computed(() => current.value != null && (code.value !== (current.value.starterCode || '') || stdin.value !== ''))
+const hasEdits = computed(() => current.value != null && (code.value !== (current.value.starterCode || '') || stdin.value !== sampleStdin.value))
+const hasIncompletePlaceholder = computed(() => code.value.includes('UnsupportedOperationException("请完成方法")'))
 const draftInput = computed({
   get: () => stdin.value,
   set: (value: string) => {
@@ -198,7 +214,7 @@ function selectExercise(ex: CodeExercise) {
   error.value = ''
   current.value = ex
   code.value = ex.starterCode || ''
-  stdin.value = ''
+  stdin.value = defaultStdinOf(ex)
   draftUnavailable.value = false
   restoreDraft()
   runResult.value = null
@@ -276,8 +292,13 @@ function jumpTo(line: number) {
   editorRef.value?.gotoLine(line)
 }
 
+function fillSampleStdin() {
+  draftInput.value = sampleStdin.value
+}
+
 function resetCode() {
   if (current.value) {
+    stdin.value = sampleStdin.value
     updateCode(current.value.starterCode || '')
     runResult.value = null
     judgeResult.value = null
@@ -400,6 +421,10 @@ onMounted(load)
             <span v-if="error" class="ex__err">{{ error }}</span>
           </div>
 
+          <p v-if="hasIncompletePlaceholder" class="ex__todo-tip" role="status">
+            💡 当前代码包含初始占位语句 <code>throw new UnsupportedOperationException("请完成方法");</code>，请先替换为你的实现后再运行或提交判题。
+          </p>
+
           <div class="ex__editor">
             <CodeEditor
               ref="editorRef"
@@ -416,6 +441,14 @@ onMounted(load)
             <label class="ex__stdin-label">
               标准输入（stdin）
               <span class="ex__stdin-hint">题目要求读入数据时填在这里，会作为程序输入</span>
+              <button
+                v-if="sampleStdin && stdin !== sampleStdin"
+                type="button"
+                class="btn btn--sm btn--ghost ex__stdin-fill"
+                @click="fillSampleStdin"
+              >
+                填入示例输入
+              </button>
             </label>
             <textarea
               v-model="draftInput"
@@ -606,18 +639,33 @@ onMounted(load)
 }
 .ex__kbd { font-size: 12px; color: var(--c-ink-faint); }
 .ex__err { font-size: 13px; color: var(--c-coral-deep); font-weight: 700; }
+.ex__todo-tip {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid #d4b14c;
+  border-radius: var(--radius-md);
+  background: #fff8db;
+  color: var(--c-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ex__todo-tip code { font-family: 'Cascadia Code', Consolas, monospace; font-size: 12px; }
 
 .ex__editor { margin-bottom: 12px; }
 
 .ex__stdin { margin-bottom: 14px; }
 .ex__stdin-label {
-  display: block;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 13px;
   font-weight: 700;
   color: var(--c-ink);
   margin-bottom: 6px;
 }
-.ex__stdin-hint { font-weight: 400; color: var(--c-ink-faint); margin-left: 8px; font-size: 12px; }
+.ex__stdin-hint { font-weight: 400; color: var(--c-ink-faint); font-size: 12px; }
+.ex__stdin-fill { margin-left: auto; }
 .ex__stdin-box {
   width: 100%;
   padding: 10px 12px;

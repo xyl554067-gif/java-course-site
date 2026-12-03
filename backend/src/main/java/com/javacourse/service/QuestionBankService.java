@@ -236,7 +236,7 @@ public class QuestionBankService {
         }, keys);
         Number key = keys.getKey();
         if (key != null) return key.longValue();
-        return jdbc.queryForObject("SELECT id FROM qa_item WHERE owner_id=? AND question=? ORDER BY id DESC", Long.class, ownerId, item.question());
+        return jdbc.queryForObject("SELECT id FROM qa_item WHERE owner_id=? AND question=? ORDER BY id DESC LIMIT 1", Long.class, ownerId, item.question());
     }
 
     private Map<String, Object> getMine(long ownerId, long id) {

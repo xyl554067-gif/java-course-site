@@ -13,6 +13,8 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.jsoup.Jsoup;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -23,6 +25,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.*;
 
@@ -127,9 +131,26 @@ public class CourseImportService {
         try { draft=mapper.readTree(stripFence(ai.answer())); validateDraft(draft); }
         catch(Exception e) { draft=fallbackDraft(sourceName,bounded); parseDegraded=true; }
         String title = textOr(draft.path("title").asText(), titleFromName(sourceName));
-        long id = jdbc.queryForObject("INSERT INTO generated_course(owner_id,title,status,source_name,source_url,source_text,course_json) "
-                        + "VALUES (?,?,'DRAFT',?,?,?,?) RETURNING id",
-                Long.class, ownerId, title, sourceName, sourceUrl, bounded, mapper.writeValueAsString(draft));
+        String courseJson = mapper.writeValueAsString(draft);
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement(
+                    "INSERT INTO generated_course(owner_id,title,status,source_name,source_url,source_text,course_json) "
+                            + "VALUES (?,?,'DRAFT',?,?,?,?)",
+                    Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, ownerId);
+            ps.setString(2, title);
+            ps.setString(3, sourceName);
+            ps.setString(4, sourceUrl);
+            ps.setString(5, bounded);
+            ps.setString(6, courseJson);
+            return ps;
+        }, keys);
+        Number key = keys.getKey();
+        if (key == null) {
+            throw new IllegalStateException("创建课程草稿失败：未返回自增 ID");
+        }
+        long id = key.longValue();
         Map<String, Object> out = findOwned(ownerId, id);
         out.put("provider", ai.provider()); out.put("degraded", ai.degraded()||parseDegraded);
         out.put("aiNote", parseDegraded ? "模型输出未符合课程结构，已回退为可编辑资料提纲，请核对并完善" : ai.detail());

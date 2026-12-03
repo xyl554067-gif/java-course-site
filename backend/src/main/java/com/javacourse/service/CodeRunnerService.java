@@ -253,7 +253,7 @@ public class CodeRunnerService {
                 }
                 javacCmd.addAll(List.of(
                         "-J-Dfile.encoding=UTF-8", "-J-Dstdout.encoding=UTF-8", "-J-Dstderr.encoding=UTF-8",
-                        "-encoding", "UTF-8", "-proc:none", "-g:none", "-nowarn",
+                        "-encoding", "UTF-8", "-proc:none", "-g:lines,source", "-nowarn",
                         "-d", clsDir.toString(), srcFile.toString()));
                 long compileStart = System.nanoTime();
                 ExecOutcome compiled = exec(javacCmd, workDir, null, cfg.getCompileTimeoutMs());
@@ -299,7 +299,7 @@ public class CodeRunnerService {
             if (ran.exitCode != 0) {
                 return new RunResult("RUNTIME_ERROR", "", ran.stdout, ran.stderr, ran.exitCode,
                         System.currentTimeMillis() - start,
-                        "运行异常，程序以退出码 " + ran.exitCode + " 结束",
+                        runtimeErrorMessage(ran.exitCode, ran.stderr, stdin),
                         compileMs, executionMs, reusedCompilation);
             }
             return new RunResult("SUCCESS", "", ran.stdout, ran.stderr, 0,
@@ -314,6 +314,21 @@ public class CodeRunnerService {
         } finally {
             deleteRecursively(workDir);
         }
+    }
+
+    private static String runtimeErrorMessage(int exitCode, String stderr, String stdin) {
+        if (stderr != null && stderr.contains("UnsupportedOperationException")
+                && stderr.contains("请完成方法")) {
+            return "尚未完成题目代码：请先删掉 throw new UnsupportedOperationException(\"请完成方法\"); 并补全对应方法的实现，再点击运行或提交判题。";
+        }
+        if (stderr != null && stderr.contains("java.util.NoSuchElementException")
+                && stderr.contains("java.util.Scanner")) {
+            if (stdin == null || stdin.isBlank()) {
+                return "运行异常：程序正在通过 Scanner 读取标准输入，但当前「标准输入（stdin）」为空。请先在下方输入框填入测试数据后再运行，或直接点击「提交判题」。";
+            }
+            return "运行异常：标准输入（stdin）中的数据条数不足，Scanner 读取时已到达输入末尾，请检查输入格式是否完整。";
+        }
+        return "运行异常，程序以退出码 " + exitCode + " 结束";
     }
 
     private void cacheCompiledProject(CompilationKey key, Path classes) {

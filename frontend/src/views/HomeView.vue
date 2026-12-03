@@ -100,6 +100,7 @@ onMounted(() => {
           </div>
         </dl>
         <p>适合初学者，也可按模块复习。</p>
+        <p>本站使用 MySQL 存储课程与学习记录。</p>
         <RouterLink :to="{ name: 'learning-center' }">查看我的学习进度 <span aria-hidden="true">→</span></RouterLink>
       </aside>
     </section>

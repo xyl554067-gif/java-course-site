@@ -1,5 +1,6 @@
 package com.javacourse.security;
 
+import com.javacourse.repository.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
@@ -13,9 +14,11 @@ import org.springframework.web.servlet.HandlerInterceptor;
 public class AuthInterceptor implements HandlerInterceptor {
 
     private final TokenService tokenService;
+    private final UserRepository users;
 
-    public AuthInterceptor(TokenService tokenService) {
+    public AuthInterceptor(TokenService tokenService, UserRepository users) {
         this.tokenService = tokenService;
+        this.users = users;
     }
 
     @Override
@@ -28,7 +31,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
         String token = resolveToken(request);
         TokenService.TokenPayload payload = tokenService.verify(token);
-        if (payload == null) {
+        if (payload == null || !users.hasActiveSession(token, payload.userId())) {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json;charset=UTF-8");
             try {
@@ -38,6 +41,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             }
             return false;
         }
+        request.setAttribute("sessionToken", token);
         request.setAttribute("userId", payload.userId());
         request.setAttribute("username", payload.username());
         request.setAttribute("role", payload.role());

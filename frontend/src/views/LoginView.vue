@@ -2,7 +2,7 @@
 
 // 静态资源基址：GitHub Pages 子路径部署时用 BASE_URL 拼接，避免绝对路径 404
 const ASSET_BASE = import.meta.env.BASE_URL || '/'
-import { ref, onMounted } from 'vue'
+import { nextTick, ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useAgentStore } from '@/stores/agent'
@@ -14,10 +14,19 @@ const agent = useAgentStore()
 const router = useRouter()
 const route = useRoute()
 
-const mode = ref<'login' | 'register'>('login')
+const mode = ref<'login' | 'register' | 'reset'>('login')
+const labels = {
+  login: { title: '欢迎回来', hint: '登录后即可保存学习进度、收藏课时', submit: '登录' },
+  register: { title: '加入我们', hint: '注册一个账号开始学习吧', submit: '注册并登录' },
+  reset: { title: '找回密码', hint: '使用在学习中心保存的恢复码设置新密码', submit: '重置密码' },
+}
 const username = ref('')
 const password = ref('')
 const nickname = ref('')
+const recoveryCode = ref('')
+const confirmation = ref('')
+const notice = ref('')
+const usernameInput = ref<HTMLInputElement | null>(null)
 const loading = ref(false)
 const error = ref('')
 const isLocalDev = import.meta.env.DEV
@@ -31,18 +40,38 @@ const MEMES = [
 ].map((p) => ASSET_BASE + p)
 const meme = ref(MEMES[0])
 
-function switchMode() {
-  mode.value = mode.value === 'login' ? 'register' : 'login'
+function switchMode(nextMode: typeof mode.value) {
+  mode.value = nextMode
   error.value = ''
+  notice.value = ''
+  password.value = ''
+  confirmation.value = ''
+  recoveryCode.value = ''
   meme.value = MEMES[Math.floor(Math.random() * MEMES.length)]
+  void nextTick(() => usernameInput.value?.focus())
 }
 
 async function submit() {
   error.value = ''
+  notice.value = ''
   if (username.value.trim().length < 3) return void (error.value = '用户名至少 3 个字符')
   if (password.value.length < 6) return void (error.value = '密码至少 6 位')
+  if (mode.value === 'reset') {
+    if (!/^[A-Za-z0-9_-]{32}$/.test(recoveryCode.value)) {
+      return void (error.value = '请输入完整的 32 位恢复码')
+    }
+    if (password.value !== confirmation.value) {
+      return void (error.value = '两次输入的新密码不一致')
+    }
+  }
   loading.value = true
   try {
+    if (mode.value === 'reset') {
+      await authApi.resetPassword(username.value.trim(), recoveryCode.value, password.value)
+      switchMode('login')
+      notice.value = '密码已重置，请使用新密码登录。'
+      return
+    }
     if (mode.value === 'login') {
       await auth.login(username.value.trim(), password.value)
     } else {
@@ -91,7 +120,7 @@ onMounted(() => {
         <div class="login__tags">
           <span class="badge badge--coral">卡通课堂</span>
           <span class="badge badge--mint">鲸鲸助教</span>
-          <span class="badge badge--sun">KingBase 驱动</span>
+          <span class="badge badge--sun">MySQL</span>
           <span class="badge badge--lilac">Spring Boot 3</span>
         </div>
       </section>
@@ -99,16 +128,14 @@ onMounted(() => {
       <!-- 右：登录表单 -->
       <section class="login__card card">
         <header class="login__card-head">
-          <h2 class="title-round">{{ mode === 'login' ? '欢迎回来' : '加入我们' }}</h2>
-          <p class="login__hint">
-            {{ mode === 'login' ? '登录后即可保存学习进度、收藏课时' : '注册一个账号开始学习吧' }}
-          </p>
+          <h2 class="title-round">{{ labels[mode].title }}</h2>
+          <p class="login__hint">{{ labels[mode].hint }}</p>
         </header>
 
         <form class="login__form" @submit.prevent="submit">
           <label class="login__field">
             <span>用户名</span>
-            <input v-model="username" class="input" placeholder="3~32 个字符" autocomplete="username" />
+            <input ref="usernameInput" v-model="username" class="input" maxlength="32" placeholder="3~32 个字符" autocomplete="username" />
           </label>
 
           <label v-if="mode === 'register'" class="login__field">
@@ -116,32 +143,48 @@ onMounted(() => {
             <input v-model="nickname" class="input" placeholder="怎么称呼你？（选填）" />
           </label>
 
+          <label v-if="mode === 'reset'" class="login__field">
+            <span>恢复码</span>
+            <input v-model.trim="recoveryCode" class="input" type="password" autocomplete="off"
+              spellcheck="false" autocapitalize="none" maxlength="32" required />
+          </label>
+
           <label class="login__field">
-            <span>密码</span>
+            <span>{{ mode === 'reset' ? '新密码' : '密码' }}</span>
             <input
               v-model="password"
               class="input"
               type="password"
               placeholder="至少 6 位"
+              maxlength="64"
               :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
             />
           </label>
 
+          <label v-if="mode === 'reset'" class="login__field">
+            <span>确认新密码</span>
+            <input v-model="confirmation" class="input" type="password" autocomplete="new-password"
+              maxlength="64" required />
+          </label>
+
+          <p v-if="notice" class="login__success" role="status">{{ notice }}</p>
           <p v-if="error" class="login__error" role="alert">⚠ {{ error }}</p>
           <p v-else-if="loading && isHosted" class="login__hint" role="status">正在连接服务器。服务休眠后首次访问可能需要约一分钟。</p>
 
           <button class="btn btn--primary btn--lg login__submit" type="submit" :disabled="loading">
             <span v-if="loading" class="spinner login__spin" />
-            {{ mode === 'login' ? '登录' : '注册并登录' }}
+            {{ labels[mode].submit }}
           </button>
         </form>
 
         <footer class="login__foot">
-          <span>{{ mode === 'login' ? '还没有账号？' : '已有账号？' }}</span>
-          <button class="btn btn--sm btn--ghost" @click="switchMode">
-            {{ mode === 'login' ? '去注册' : '去登录' }}
-          </button>
+          <template v-if="mode === 'login'">
+            <button class="btn btn--sm btn--ghost" type="button" :disabled="loading" @click="switchMode('register')">去注册</button>
+            <button class="btn btn--sm btn--ghost" type="button" :disabled="loading" @click="switchMode('reset')">忘记密码？</button>
+          </template>
+          <button v-else class="btn btn--sm btn--ghost" type="button" :disabled="loading" @click="switchMode('login')">返回登录</button>
         </footer>
+        <p v-if="mode === 'reset'" class="login__hint">没有预先保存恢复码时，请联系管理员确认账号归属。</p>
 
         <p v-if="isLocalDev" class="login__demo">演示账号：admin / demo，密码 123456</p>
       </section>
@@ -199,6 +242,7 @@ onMounted(() => {
 .login__form { display: flex; flex-direction: column; gap: 16px; }
 .login__field { display: flex; flex-direction: column; gap: 6px; }
 .login__field span { font-family: var(--font-round); font-size: 13px; font-weight: 700; }
+.login__success { margin: 0; color: #176849; }
 .login__error {
   margin: 0;
   padding: 9px 13px;
